@@ -44,6 +44,7 @@
   <section class="panel">
     <h2>1 · Input</h2>
     <div id="drop" class="drop">Drop a <b>.gif</b> or a <b>.png</b> strip here<br><span class="note">or click to choose a file</span></div>
+    <button id="demoBtn" type="button">Load demo sprite (16×16 · 4f)</button>
     <input id="file" type="file" accept=".gif,.png,image/gif,image/png" hidden>
     <div id="stripOpts" hidden>
       <label>PNG strip: frame width × height (px)</label>
@@ -84,11 +85,12 @@
   </section>
 </main>
 <footer>
-  Made by <b>Aurum Nocturne</b>. Need animated props that are already sliced, lit and Godot-ready?
-  <a href="https://usasori-data.itch.io/arcane-curiosities-vol1" target="_blank" rel="noopener">Arcane Curiosities</a> ·
-  <a href="https://usasori-data.itch.io/millreach-tileset" target="_blank" rel="noopener">Millreach tileset</a> ·
-  <a href="https://usasori-data.itch.io/ashveil-tileset" target="_blank" rel="noopener">Ashveil tileset</a> ·
-  <a href="https://usasori-data.itch.io/magic-circle-vfx-vol1" target="_blank" rel="noopener">Magic Circle VFX</a>
+  Made by <b>Aurum Nocturne</b>. Open the <a href="https://tessarune.dev/tools/sprite-sheet-kit/" target="_blank" rel="noopener">bilingual edition (EN / JA)</a> or read our <a href="https://tessarune.dev/techniques/" target="_blank" rel="noopener">Pixel Art Technique Notes</a>.<br>
+  Godot-ready animated assets &amp; tools:
+  <a href="https://itch.io/s/231495/pixel-spell-hit-vfx-vol1-3-trilogy-bundle-48-fx" target="_blank" rel="noopener">Pixel VFX Trilogy ($10.99)</a> ·
+  <a href="https://itch.io/s/233458/godot-4-combat-magic-vfx-bundle-9-packs-114-fx" target="_blank" rel="noopener">114 Combat &amp; Magic VFX ($19.99)</a> ·
+  <a href="https://itch.io/s/233456/aurum-nocturne-complete-asset-megapack-19-packs" target="_blank" rel="noopener">Complete 19-Pack Megapack ($39.99)</a> ·
+  <a href="https://usasori-data.itch.io/tessarune" target="_blank" rel="noopener">Tessarune ($32.99)</a>
 </footer>
 <script>
 "use strict";
@@ -129,6 +131,7 @@ function decodeGIF(buf) {
       const y = y0 + rows[r]; if (y >= H) continue;
       for (let x = 0; x < w; x++) {
         const k = idx[r * w + x]; if (k === gce.transp || x0 + x >= W) continue;
+        if (!ct || k * 3 + 2 >= ct.length) continue;
         const o = (y * W + x0 + x) * 4; canvas[o] = ct[k * 3]; canvas[o + 1] = ct[k * 3 + 1]; canvas[o + 2] = ct[k * 3 + 2]; canvas[o + 3] = 255;
       }
     }
@@ -157,6 +160,12 @@ function lzw(minCode, data, n) {
   return out;
 }
 
+function makeCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, w); c.height = Math.max(1, h);
+  return [c, c.getContext("2d")];
+}
+
 // ---------- input ----------
 const drop = $("drop");
 drop.onclick = () => $("file").click();
@@ -164,16 +173,42 @@ drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
 drop.ondragleave = () => drop.classList.remove("over");
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); };
 $("file").onchange = (e) => e.target.files[0] && load(e.target.files[0]);
+$("demoBtn").onclick = loadDemo;
+
+function loadDemo() {
+  stripImg = null; $("stripOpts").hidden = true;
+  baseName = "mana_crystal_demo"; $("respath").value = "res://sprites/mana_crystal_demo_sheet.png"; $("anim").value = "default";
+  fw = 16; fh = 16; $("fps").value = "8";
+  const pal = [[23,18,31,255], [40,86,158,255], [125,211,252,255], [236,227,214,255]];
+  frames = [0, 1, 2, 1].map((bob, fi) => {
+    const img = new ImageData(16, 16); const d = img.data;
+    const put = (x, y, ci) => { if (x < 0 || x >= 16 || y < 0 || y >= 16) return; const o = (y * 16 + x) * 4; const c = pal[ci]; d[o] = c[0]; d[o+1] = c[1]; d[o+2] = c[2]; d[o+3] = c[3]; };
+    const cy = 7 + (bob === 2 ? -1 : bob);
+    for (let y = 1; y < 15; y++) for (let x = 2; x < 14; x++) {
+      const dx = Math.abs(x - 7.5), dy = Math.abs(y - cy) / 1.35;
+      if (dx + dy <= 5.2) {
+        const edge = dx + dy > 4.2;
+        const ci = edge ? 0 : (x <= 7 && y <= cy ? 2 : 1);
+        put(x, y, ci);
+      }
+    }
+    if (fi === 1 || fi === 2) { put(6, cy - 2, 3); put(6, cy - 1, 3); put(7, cy - 2, 3); }
+    if (fi === 2) { put(2, cy - 3, 2); put(13, cy + 2, 3); }
+    return img;
+  });
+  delays = frames.map(() => 125);
+  ready();
+}
 
 let stripImg = null;
 async function load(file) {
   baseName = file.name.replace(/\.[^.]+$/, "") || "sprite";
-  $("respath").value = `res://sprites/${baseName}.png`; $("anim").value = "default";
+  $("respath").value = `res://sprites/${baseName}_sheet.png`; $("anim").value = "default";
   if (/\.gif$/i.test(file.name) || file.type === "image/gif") {
     try {
       const g = decodeGIF(await file.arrayBuffer());
       frames = g.frames; delays = g.delays; fw = g.W; fh = g.H; $("stripOpts").hidden = true;
-      const avg = delays.reduce((a, d) => a + d, 0) / delays.length; $("fps").value = Math.max(1, Math.round(1000 / avg));
+      const avg = delays.length ? delays.reduce((a, d) => a + d, 0) / delays.length : 100; $("fps").value = Math.max(1, Math.min(60, Math.round(1000 / avg)));
       ready();
     } catch (err) { alert("Could not read that GIF: " + err.message); }
   } else {
@@ -185,10 +220,12 @@ async function load(file) {
 $("slice").onclick = sliceStrip;
 function sliceStrip() {
   if (!stripImg) return;
-  fw = +$("fw").value; fh = +$("fh").value;
-  const c = new OffscreenCanvas(stripImg.width, stripImg.height), x = c.getContext("2d"); x.drawImage(stripImg, 0, 0);
+  fw = Math.max(1, Math.round(+$("fw").value || 1)); fh = Math.max(1, Math.round(+$("fh").value || 1));
+  const [, x] = makeCanvas(stripImg.width, stripImg.height); x.drawImage(stripImg, 0, 0);
   frames = []; for (let y = 0; y + fh <= stripImg.height; y += fh) for (let X = 0; X + fw <= stripImg.width; X += fw) frames.push(x.getImageData(X, y, fw, fh));
-  delays = frames.map(() => 100); ready();
+  delays = frames.map(() => 100);
+  if (!frames.length) { ["dlSheet", "dlJson", "dlTres", "dlPal"].forEach((id) => $(id).disabled = true); $("stats").textContent = "No frames fit at that frame size."; return; }
+  ready();
 }
 
 // ---------- preview, stats ----------
@@ -222,10 +259,11 @@ function geometry() {
 function drawSheet() {
   const { n, cols, rows, s } = geometry(); const c = $("sheet"); c.width = cols * fw * s; c.height = rows * fh * s;
   const ctx = c.getContext("2d"); ctx.imageSmoothingEnabled = false; ctx.clearRect(0, 0, c.width, c.height);
-  const tmp = new OffscreenCanvas(fw, fh), tx = tmp.getContext("2d");
+  const [tmp, tx] = makeCanvas(fw, fh);
   for (let i = 0; i < n; i++) { tx.putImageData(frames[i], 0, 0); ctx.drawImage(tmp, (i % cols) * fw * s, Math.floor(i / cols) * fh * s, fw * s, fh * s); }
   c.style.width = Math.min(c.width, 2000) + "px"; $("sheetWrap").hidden = false;
 }
+function escGd(s) { return String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"'); }
 function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 $("dlSheet").onclick = () => $("sheet").toBlob((b) => save(b, `${baseName}_sheet.png`), "image/png");
 $("dlJson").onclick = () => {
@@ -235,10 +273,11 @@ $("dlJson").onclick = () => {
   save(new Blob([JSON.stringify(meta, null, 2)], { type: "application/json" }), `${baseName}_sheet.json`);
 };
 $("dlTres").onclick = () => {
-  const { n, cols, s } = geometry(); const path = $("respath").value || `res://${baseName}_sheet.png`;
+  const { n, cols, s } = geometry(); const path = escGd($("respath").value.trim() || `res://sprites/${baseName}_sheet.png`);
+  const anim = escGd($("anim").value.trim() || "default");
   const subs = frames.map((_, i) => `[sub_resource type="AtlasTexture" id="f${i}"]\natlas = ExtResource("1_sheet")\nregion = Rect2(${(i % cols) * fw * s}, ${Math.floor(i / cols) * fh * s}, ${fw * s}, ${fh * s})\n`).join("\n");
   const list = frames.map((_, i) => `{\n"duration": 1.0,\n"texture": SubResource("f${i}")\n}`).join(", ");
-  const tres = `[gd_resource type="SpriteFrames" format=3]\n\n[ext_resource type="Texture2D" path="${path}" id="1_sheet"]\n\n${subs}\n[resource]\nanimations = [{\n"frames": [${list}],\n"loop": ${$("loop").value === "1"},\n"name": &"${$("anim").value || "default"}",\n"speed": ${(+$("fps").value).toFixed(1)}\n}]\n`;
+  const tres = `[gd_resource type="SpriteFrames" load_steps=${n + 2} format=3]\n\n[ext_resource type="Texture2D" path="${path}" id="1_sheet"]\n\n${subs}\n[resource]\nanimations = [{\n"frames": [${list}],\n"loop": ${$("loop").value === "1"},\n"name": &"${anim}",\n"speed": ${(+$("fps").value).toFixed(1)}\n}]\n`;
   save(new Blob([tres], { type: "text/plain" }), `${baseName}.tres`);
 };
 $("dlPal").onclick = () => {
